@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnapFind — Instant Event Photo Finder</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- face-api.js -->
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+  <!-- Canvas Confetti for celebratory delight -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #060913;
+      color: #f8fafc;
+      overflow-x: hidden;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .photo-card {
+      background: rgba(30, 41, 59, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+    }
+    .photo-card:hover {
+      transform: translateY(-4px) scale(1.01);
+      border-color: rgba(129, 140, 248, 0.5);
+      box-shadow: 0 20px 35px -15px rgba(99, 102, 241, 0.35);
+    }
+    .hero-gradient {
+      background: linear-gradient(135deg, #a5b4fc 0%, #e879f9 48%, #38bdf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .scan-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #818cf8, #38bdf8, transparent);
+      box-shadow: 0 0 15px #818cf8;
+      animation: scanMove 2.2s ease-in-out infinite;
+    }
+    @keyframes scanMove {
+      0%, 100% { top: 8%; opacity: 0.2; }
+      50% { top: 92%; opacity: 1; }
+    }
+    ::-webkit-scrollbar { width: 7px; }
+    ::-webkit-scrollbar-track { background: #060913; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 99px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
+
+  <!-- Ambient Mesh Glow -->
+  <div class="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+    <div class="absolute -top-32 left-1/4 w-[28rem] h-[28rem] bg-indigo-600/20 rounded-full blur-[130px]"></div>
+    <div class="absolute top-1/2 -right-32 w-[26rem] h-[26rem] bg-fuchsia-600/15 rounded-full blur-[130px]"></div>
+    <div class="absolute -bottom-32 left-10 w-[26rem] h-[26rem] bg-sky-500/15 rounded-full blur-[130px]"></div>
+  </div>
+
+  <!-- Clean Minimal Header (Zero technical clutter) -->
+  <header class="sticky top-0 z-40 glass border-b border-white/10">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+          <i data-lucide="sparkles" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <span id="brandTitle" class="font-extrabold text-lg tracking-tight text-white">SnapFind</span>
+          <p class="text-[11px] text-slate-400 leading-none mt-0.5">Instant Event Photo Finder</p>
+        </div>
+      </div>
+
+      <!-- Subtle Status Pill -->
+      <div id="statusPill" class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-slate-300">
+        <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+        <span id="statusLabel">Preparing camera & AI...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main User Flow -->
+  <main class="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+
+    <!-- Hero Title -->
+    <div class="text-center max-w-2xl mx-auto space-y-3">
+      <div id="eventBadge" class="hidden inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-semibold">
+        <i data-lucide="calendar-heart" class="w-3.5 h-3.5"></i>
+        <span id="eventNameText">Event Gallery</span>
+      </div>
+      <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
+        Find All Your Photos in <span class="hero-gradient">One Tap</span>
+      </h1>
+      <p class="text-slate-400 text-sm sm:text-base">
+        Take a quick selfie or upload your photo. We’ll instantly gather every moment you appear in.
+      </p>
+    </div>
+
+    <!-- Centered Interactive Card -->
+    <div class="max-w-xl mx-auto">
+      <div class="glass rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/50 space-y-6 relative overflow-hidden">
+
+        <!-- Step Switcher: Take Selfie vs Upload Photo -->
+        <div class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-950/80 border border-white/10">
+          <button id="tabCamera" onclick="switchMode('camera')" class="py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2">
+            <i data-lucide="camera" class="w-4 h-4"></i> Take a Selfie
+          </button>
+          <button id="tabUpload" onclick="switchMode('upload')" class="py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-400 hover:text-white transition flex items-center justify-center gap-2">
+            <i data-lucide="image-plus" class="w-4 h-4"></i> Upload Photo
+          </button>
+        </div>
+
+        <!-- CAMERA VIEW -->
+        <div id="cameraSection" class="space-y-4">
+          <div class="relative w-full aspect-[4/3] sm:aspect-[16/11] rounded-2xl overflow-hidden bg-slate-950 border border-white/10 flex items-center justify-center">
+            <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover scale-x-[-1]"></video>
+            <canvas id="captureCanvas" class="hidden"></canvas>
+
+            <!-- Face Alignment Guide -->
+            <div id="faceGuide" class="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
+              <div class="w-40 h-52 sm:w-44 sm:h-56 rounded-[45%] border-2 border-dashed border-indigo-400/70 shadow-[0_0_0_9999px_rgba(6,9,19,0.45)]"></div>
+              <span class="mt-3 px-3 py-1 rounded-full bg-black/60 text-[11px] font-medium text-slate-200 backdrop-blur-md">
+                Center your face inside the oval
+              </span>
+            </div>
+
+            <!-- Camera Permission Fallback -->
+            <div id="cameraErrorBox" class="hidden absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center p-6 text-center space-y-3">
+              <div class="w-12 h-12 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center">
+                <i data-lucide="camera-off" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-semibold text-white">Camera access is off</p>
+              <p class="text-xs text-slate-400">Allow camera permission in your browser or switch to Upload Photo.</p>
+              <button onclick="switchMode('upload')" class="px-4 py-2 rounded-xl bg-indigo-600 text-xs font-bold text-white">Upload a Photo Instead</button>
+            </div>
+          </div>
+
+          <button id="btnSnap" onclick="captureAndFind()" class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:brightness-110 active:scale-[0.99] text-white font-extrabold text-base shadow-xl shadow-indigo-600/30 transition flex items-center justify-center gap-2.5">
+            <i data-lucide="aperture" class="w-5 h-5"></i>
+            <span>Snap Selfie & Find My Photos</span>
+          </button>
+        </div>
+
+        <!-- UPLOAD VIEW -->
+        <div id="uploadSection" class="hidden space-y-4">
+          <label id="dropZone" for="fileInput" class="relative group cursor-pointer flex flex-col items-center justify-center w-full aspect-[4/3] sm:aspect-[16/11] rounded-2xl border-2 border-dashed border-slate-700 hover:border-indigo-400 bg-slate-950/60 hover:bg-indigo-500/5 transition overflow-hidden">
+            <div id="uploadPrompt" class="flex flex-col items-center text-center p-6">
+              <div class="w-14 h-14 rounded-2xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center mb-3 group-hover:scale-110 transition">
+                <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+              </div>
+              <p class="text-sm sm:text-base font-bold text-white">Choose a clear photo of yourself</p>
+              <p class="text-xs text-slate-400 mt-1">Tap to browse or drag & drop here</p>
+            </div>
+            <img id="selfiePreview" class="hidden w-full h-full object-contain bg-slate-950" alt="Your photo" />
+            <div id="scanningLaser" class="hidden scan-line"></div>
+            <input id="fileInput" type="file" accept="image/*" class="hidden" onchange="handleImageSelect(event)" />
+          </label>
+
+          <div id="reuploadRow" class="hidden flex gap-2.5">
+            <button onclick="document.getElementById('fileInput').click()" class="flex-1 py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs sm:text-sm font-semibold text-white transition flex items-center justify-center gap-2">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i> Try Different Photo
+            </button>
+            <button onclick="switchMode('camera')" class="py-3 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs sm:text-sm font-semibold text-slate-300 transition flex items-center justify-center gap-2">
+              <i data-lucide="camera" class="w-4 h-4"></i> Use Camera
+            </button>
+          </div>
+        </div>
+
+        <!-- Friendly Progress Bar (Only shown during search) -->
+        <div id="progressCard" class="hidden space-y-2.5 p-4 rounded-2xl bg-slate-950/90 border border-indigo-500/25">
+          <div class="flex items-center justify-between text-xs">
+            <span id="progressText" class="font-semibold text-indigo-300 flex items-center gap-2">
+              <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
+              <span>Looking for your photos...</span>
+            </span>
+            <span id="progressPercent" class="font-bold text-white">0%</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+            <div id="progressFill" class="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- RESULTS GALLERY -->
+    <section id="gallerySection" class="hidden space-y-6 pt-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+        <div>
+          <h2 class="text-2xl font-extrabold text-white flex items-center gap-2.5">
+            <span>Your Photos</span>
+            <span id="matchBadge" class="px-3 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              0 Found
+            </span>
+          </h2>
+          <p id="gallerySubtitle" class="text-xs text-slate-400 mt-1">Tap any photo to view full screen or download</p>
+        </div>
+
+        <!-- Simple Sensitivity Adjustment for User -->
+        <div class="flex items-center gap-3 bg-slate-900/80 px-3.5 py-2 rounded-2xl border border-white/10 self-start sm:self-auto">
+          <span class="text-xs font-medium text-slate-400">Show more angles:</span>
+          <input id="sensitivityRange" type="range" min="0.44" max="0.62" step="0.03" value="0.52" onchange="reFilterCachedMatches()" class="w-24 accent-indigo-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg" />
+        </div>
+      </div>
+
+      <!-- Empty State -->
+      <div id="noMatchCard" class="hidden glass rounded-3xl p-10 text-center max-w-md mx-auto space-y-3">
+        <div class="w-14 h-14 rounded-2xl bg-slate-800 text-slate-300 flex items-center justify-center mx-auto">
+          <i data-lucide="search-x" class="w-7 h-7"></i>
+        </div>
+        <h3 class="text-lg font-bold text-white">No exact matches yet</h3>
+        <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+          Try taking a well-lit front selfie or slide <b>"Show more angles"</b> slightly to the right.
+        </p>
+      </div>
+
+      <!-- Responsive Photo Grid -->
+      <div id="photoGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 sm:gap-5"></div>
+    </section>
+
+  </main>
+
+  <!-- Full-Screen Lightbox -->
+  <div id="lightbox" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/90 backdrop-blur-lg p-3 sm:p-6" onclick="closeLightbox()">
+    <div class="relative max-w-4xl w-full glass rounded-3xl overflow-hidden border border-white/15 shadow-2xl" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+        <span id="lbName" class="text-xs sm:text-sm font-bold text-white truncate pr-4">Photo</span>
+        <div class="flex items-center gap-2">
+          <a id="lbDownload" href="#" download target="_blank" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white flex items-center gap-1.5 transition shadow-lg shadow-indigo-600/25">
+            <i data-lucide="download" class="w-4 h-4"></i> Download HD
+          </a>
+          <button onclick="closeLightbox()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div class="bg-black flex items-center justify-center max-h-[78vh]">
+        <img id="lbImg" src="" alt="Full Preview" class="max-h-[78vh] w-auto object-contain" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Clean User Toast -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2.5 px-5 py-3 rounded-full glass border border-white/15 shadow-2xl text-xs sm:text-sm font-semibold text-white whitespace-nowrap">
+    <i data-lucide="sparkles" class="w-4 h-4 text-indigo-400"></i>
+    <span id="toastText">Ready</span>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    // =========================================================================
+    // ADMIN CONFIGURATION: Paste your Google Apps Script Web App URL below!
+    // =========================================================================
+    const GOOGLE_SHEET_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbzX6YtcuyBBUXuXm5yoknteI26qmlaCCE_kxm3bgfPsFYNoJKD4ROK4jqyT6myHCZAx/exec";
+    // =========================================================================
+
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+    let modelsReady = false;
+    let configReady = false;
+    let appConfig = { apiKey: '', folderId: '', eventName: '' };
+    let cameraStream = null;
+    let currentRefDescriptor = null;
+    let scannedResultsCache = []; // Stores { file, bestDistance } so sensitivity slider works instantly!
+
+    const statusDot = document.getElementById('statusDot');
+    const statusLabel = document.getElementById('statusLabel');
+
+    // Initialize App: Load AI Models + Fetch Config silently from Google Sheet
+    window.addEventListener('DOMContentLoaded', async () => {
+      setupDragDrop();
+      await Promise.all([loadFaceModels(), fetchSheetConfig()]);
+      if (modelsReady && configReady) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        statusLabel.textContent = 'Ready to scan';
+      }
+      startCamera();
+    });
+
+    async function loadFaceModels() {
+      try {
+        await Promise.all([
+          faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+        ]);
+        modelsReady = true;
+      } catch (err) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        statusLabel.textContent = 'Offline — check connection';
+      }
+    }
+
+    // Silently fetches Drive Link + API Key from your Google Sheet via Apps Script
+    async function fetchSheetConfig() {
+      if (!GOOGLE_SHEET_WEBAPP_URL || GOOGLE_SHEET_WEBAPP_URL.includes("PASTE_YOUR_GOOGLE")) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        statusLabel.textContent = 'Setup pending by organizer';
+        return;
+      }
+      try {
+        // Optional: supports ?event=wedding in URL if you have multiple rows in your Sheet!
+        const urlParams = new URLSearchParams(window.location.search);
+        const eventTag = urlParams.get('event') || '';
+        const endpoint = eventTag
+          ? `${GOOGLE_SHEET_WEBAPP_URL}?event=${encodeURIComponent(eventTag)}`
+          : GOOGLE_SHEET_WEBAPP_URL;
+
+        const res = await fetch(endpoint);
+        const data = await res.json();
+
+        if (data.status === 'success' && data.driveLink && data.apiKey) {
+          const folderId = extractFolderId(data.driveLink);
+          if (folderId) {
+            appConfig = {
+              apiKey: data.apiKey.trim(),
+              folderId: folderId,
+              eventName: data.eventName || ''
+            };
+            configReady = true;
+            if (appConfig.eventName) {
+              document.getElementById('eventNameText').textContent = appConfig.eventName;
+              document.getElementById('eventBadge').classList.remove('hidden');
+            }
+          }
+        } else {
+          statusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+          statusLabel.textContent = 'Album not active yet';
+        }
+      } catch (err) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        statusLabel.textContent = 'Unable to connect to album';
+      }
+    }
+
+    function extractFolderId(url) {
+      const clean = url.trim();
+      if (/^[a-zA-Z0-9_-]{20,}$/.test(clean)) return clean;
+      const m1 = clean.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+      if (m1) return m1[1];
+      const m2 = clean.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (m2) return m2[1];
+      return null;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      t.classList.remove('hidden');
+      t.classList.add('flex');
+      clearTimeout(window._t);
+      window._t = setTimeout(() => {
+        t.classList.add('hidden');
+        t.classList.remove('flex');
+      }, 3200);
+    }
+
+    // Mode Switching (Camera vs Upload)
+    async function switchMode(mode) {
+      const tabCam = document.getElementById('tabCamera');
+      const tabUp = document.getElementById('tabUpload');
+      const secCam = document.getElementById('cameraSection');
+      const secUp = document.getElementById('uploadSection');
+
+      if (mode === 'camera') {
+        tabCam.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2';
+        tabUp.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-400 hover:text-white transition flex items-center justify-center gap-2';
+        secCam.classList.remove('hidden');
+        secUp.classList.add('hidden');
+        await startCamera();
+      } else {
+        stopCamera();
+        tabUp.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2';
+        tabCam.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-400 hover:text-white transition flex items-center justify-center gap-2';
+        secUp.classList.remove('hidden');
+        secCam.classList.add('hidden');
+      }
+    }
+
+    async function startCamera() {
+      if (cameraStream) return;
+      try {
+        document.getElementById('cameraErrorBox').classList.add('hidden');
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 540 } }
+        });
+        document.getElementById('webcamVideo').srcObject = cameraStream;
+      } catch (err) {
+        document.getElementById('cameraErrorBox').classList.remove('hidden');
+      }
+    }
+
+    function stopCamera() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(t => t.stop());
+        cameraStream = null;
+      }
+    }
+
+    // Snap Selfie & Immediately Start Searching
+    async function captureAndFind() {
+      const video = document.getElementById('webcamVideo');
+      const canvas = document.getElementById('captureCanvas');
+      if (!video.videoWidth) {
+        showToast('Camera is still warming up...');
+        return;
+      }
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      await switchMode('upload');
+      processUserSelfie(dataUrl);
+    }
+
+    function setupDragDrop() {
+      const dz = document.getElementById('dropZone');
+      ['dragenter', 'dragover'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('border-indigo-400'); }));
+      ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('border-indigo-400'); }));
+      dz.addEventListener('drop', ev => {
+        const f = ev.dataTransfer.files[0];
+        if (f && f.type.startsWith('image/')) readFile(f);
+      });
+    }
+
+    function handleImageSelect(e) {
+      const f = e.target.files[0];
+      if (f) readFile(f);
+    }
+
+    function readFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => processUserSelfie(reader.result);
+      reader.readAsDataURL(file);
+    }
+
+    // Step 1: Analyze User's Face -> Step 2: Automatically Scan Drive Album
+    async function processUserSelfie(dataUrl) {
+      if (!modelsReady) {
+        showToast('Still loading AI engine, please wait a second...');
+        return;
+      }
+      if (!configReady) {
+        showToast('The event organizer has not linked the photo album yet.');
+        return;
+      }
+
+      const preview = document.getElementById('selfiePreview');
+      const prompt = document.getElementById('uploadPrompt');
+      const laser = document.getElementById('scanningLaser');
+      const reupload = document.getElementById('reuploadRow');
+
+      preview.src = dataUrl;
+      preview.classList.remove('hidden');
+      prompt.classList.add('hidden');
+      reupload.classList.remove('hidden');
+      laser.classList.remove('hidden');
+
+      await new Promise(r => { preview.onload = r; });
+
+      const detections = await faceapi
+        .detectAllFaces(preview, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.45 }))
+        .withFaceLandmarks()
+        .withFaceDescriptors();
+
+      if (!detections || detections.length === 0) {
+        laser.classList.add('hidden');
+        showToast('Could not detect a clear face. Please try another selfie!');
+        return;
+      }
+
+      // Lock onto largest face
+      detections.sort((a, b) => (b.detection.box.width * b.detection.box.height) - (a.detection.box.width * a.detection.box.height));
+      currentRefDescriptor = detections[0].descriptor;
+
+      await scanAlbumAutomatically();
+      laser.classList.add('hidden');
+    }
+
+    // Fetch all images recursively from the configured Drive Folder
+    async function getDriveImages(rootFolderId, apiKey) {
+      let allImages = [];
+      let queue = [rootFolderId];
+      let visited = new Set();
+
+      while (queue.length > 0) {
+        const folderId = queue.shift();
+        if (visited.has(folderId)) continue;
+        visited.add(folderId);
+
+        let pageToken = null;
+        do {
+          const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+          const fields = encodeURIComponent('nextPageToken, files(id, name, mimeType, thumbnailLink, webViewLink, webContentLink)');
+          let url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=100&key=${encodeURIComponent(apiKey)}`;
+          if (pageToken) url += `&pageToken=${encodeURIComponent(pageToken)}`;
+
+          const resp = await fetch(url);
+          const json = await resp.json();
+          if (json.error) throw new Error(json.error.message);
+
+          for (const item of (json.files || [])) {
+            if (item.mimeType === 'application/vnd.google-apps.folder') {
+              queue.push(item.id);
+            } else if (item.mimeType && item.mimeType.startsWith('image/')) {
+              allImages.push(item);
+            }
+          }
+          pageToken = json.nextPageToken;
+        } while (pageToken);
+      }
+      return allImages;
+    }
+
+    function loadCorsImage(file, apiKey) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.src = file.thumbnailLink
+          ? file.thumbnailLink.replace(/=s\d+$/, '=s1024')
+          : `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media&key=${encodeURIComponent(apiKey)}`;
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+      });
+    }
+
+    async function scanAlbumAutomatically() {
+      const progressCard = document.getElementById('progressCard');
+      const progressText = document.getElementById('progressText');
+      const progressPercent = document.getElementById('progressPercent');
+      const progressFill = document.getElementById('progressFill');
+      const gallerySection = document.getElementById('gallerySection');
+
+      scannedResultsCache = [];
+      progressCard.classList.remove('hidden');
+      gallerySection.classList.remove('hidden');
+      document.getElementById('photoGrid').innerHTML = '';
+      document.getElementById('noMatchCard').classList.add('hidden');
+      progressFill.style.width = '5%';
+      progressPercent.textContent = '5%';
+      progressText.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Opening event album...</span>`;
+      lucide.createIcons();
+
+      try {
+        const files = await getDriveImages(appConfig.folderId, appConfig.apiKey);
+        if (files.length === 0) {
+          progressText.textContent = 'No photos found in this album yet.';
+          document.getElementById('noMatchCard').classList.remove('hidden');
+          return;
+        }
+
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          const pct = Math.round(((i + 1) / files.length) * 100);
+          progressFill.style.width = `${pct}%`;
+          progressPercent.textContent = `${pct}%`;
+          progressText.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4 text-indigo-400 animate-pulse"></i><span>Scanning photo ${i + 1} of ${files.length}...</span>`;
+          lucide.createIcons();
+
+          try {
+            const img = await loadCorsImage(file, appConfig.apiKey);
+            const dets = await faceapi
+              .detectAllFaces(img, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.42 }))
+              .withFaceLandmarks()
+              .withFaceDescriptors();
+
+            if (dets && dets.length > 0) {
+              let bestDist = Infinity;
+              for (const d of dets) {
+                const dist = faceapi.euclideanDistance(currentRefDescriptor, d.descriptor);
+                if (dist < bestDist) bestDist = dist;
+              }
+              scannedResultsCache.push({ file, bestDistance: bestDist });
+              reFilterCachedMatches(false);
+            }
+          } catch (e) {
+            // Skip unreadable image silently
+          }
+        }
+
+        const finalMatches = reFilterCachedMatches(true);
+        progressText.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i><span class="text-emerald-300">Done! Found ${finalMatches} photo${finalMatches === 1 ? '' : 's'} of you.</span>`;
+        lucide.createIcons();
+
+        if (finalMatches > 0 && typeof confetti === 'function') {
+          confetti({ particleCount: 55, spread: 65, origin: { y: 0.75 } });
+        }
+      } catch (err) {
+        progressText.innerHTML = `<span class="text-rose-400">Could not load photos. Please check album sharing settings.</span>`;
+      }
+    }
+
+    function reFilterCachedMatches(showEmptyState = true) {
+      const threshold = parseFloat(document.getElementById('sensitivityRange').value);
+      const grid = document.getElementById('photoGrid');
+      const noMatch = document.getElementById('noMatchCard');
+      const badge = document.getElementById('matchBadge');
+
+      const matches = scannedResultsCache
+        .filter(item => item.bestDistance <= threshold)
+        .sort((a, b) => a.bestDistance - b.bestDistance);
+
+      badge.textContent = `${matches.length} Found`;
+
+      if (matches.length === 0) {
+        grid.innerHTML = '';
+        if (showEmptyState) noMatch.classList.remove('hidden');
+        return 0;
+      }
+
+      noMatch.classList.add('hidden');
+      grid.innerHTML = matches.map((m, idx) => {
+        const thumb = m.file.thumbnailLink
+          ? m.file.thumbnailLink.replace(/=s\d+$/, '=s800')
+          : `https://drive.google.com/thumbnail?id=${m.file.id}&sz=w800`;
+        const full = m.file.thumbnailLink
+          ? m.file.thumbnailLink.replace(/=s\d+$/, '=s1600')
+          : thumb;
+        const dl = m.file.webContentLink || `https://drive.google.com/uc?export=download&id=${m.file.id}`;
+
+        return `
+          <div class="photo-card rounded-2xl overflow-hidden group relative aspect-square cursor-pointer" onclick="openLightbox('${full}', '${dl}', '${m.file.name.replace(/'/g, "\'")}')">
+            <img src="${thumb}" alt="${m.file.name}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition duration-300 flex items-end justify-between p-3.5">
+              <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> View
+              </span>
+              <a href="${dl}" download target="_blank" onclick="event.stopPropagation()" class="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg transition" title="Download Photo">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              </a>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+      return matches.length;
+    }
+
+    function openLightbox(fullUrl, downloadUrl, name) {
+      document.getElementById('lbImg').src = fullUrl;
+      document.getElementById('lbDownload').href = downloadUrl;
+      document.getElementById('lbName').textContent = name;
+      const lb = document.getElementById('lightbox');
+      lb.classList.remove('hidden');
+      lb.classList.add('flex');
+    }
+
+    function closeLightbox() {
+      const lb = document.getElementById('lightbox');
+      lb.classList.add('hidden');
+      lb.classList.remove('flex');
+    }
+  </script>
+</body>
+</html>
